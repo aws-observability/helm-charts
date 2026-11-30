@@ -104,6 +104,17 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+      # minikube gives up after a few seconds if `docker version` does not answer, which
+      # happens on some runners right after boot (PROVIDER_DOCKER_NOT_RUNNING,
+      # DRV_UNSUPPORTED_OS). Wait, with a cap, until the Docker daemon answers.
+      - name: Wait for Docker daemon
+        run: |
+          if ! timeout 120 sh -c 'until docker info > /dev/null 2>&1; do sleep 5; done'; then
+            echo "::error::Docker daemon did not answer within 120s"
+            sudo systemctl status docker --no-pager || true
+            exit 1
+          fi
+
       - name: Start minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
         with:
