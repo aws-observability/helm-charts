@@ -456,6 +456,37 @@ metrics and logs carry the same service identity. It differs from the OTLP chain
 
 Host logs carry no service identity: they come from the node, not from a service.
 
+## Log groups
+
+The first part of each Container Insights log group name depends on `k8sMode`:
+
+| `k8sMode` | Prefix |
+| --- | --- |
+| `AKS` | `azure` |
+| `GKE` | `gcp` |
+| `EKS`, `ROSA`, `K8S` | `aws` |
+
+Set `logGroupPrefix` to use a different prefix on any `k8sMode`, for example
+`--set logGroupPrefix=aws` to keep the `/aws/...` names on AKS or GKE. It is used as given;
+leading and trailing `/` are removed. When it is empty, the table above applies.
+
+| Source | Log groups |
+| --- | --- |
+| Fluent Bit | `/<prefix>/containerinsights/<clusterName>/application`, `/dataplane` and `/host` |
+| OTEL Container Insights logs | `/<prefix>/otel/containerinsights/<clusterName>/application` and `/host` |
+
+The OTLP endpoint log group, `/aws/cwagent/<clusterName>/otlp`, does not change with `k8sMode`.
+
+On AKS and GKE the group names differ from earlier chart versions, which used `/aws/...`.
+Update any log queries, subscription filters and alarms that read the old names, or set
+`logGroupPrefix: aws` to keep them. See [UPGRADING.md](UPGRADING.md).
+
+When OTEL Container Insights logs are on (`otelContainerInsights.enabled` and
+`otelContainerInsights.logs.enabled`) and `containerLogs.enabled` is true, both pipelines
+collect the application container logs and the host logs, so each log line is published to
+both log groups. Setting `containerLogs.enabled` to `false` stops Fluent Bit, which removes the
+duplicates but also the dataplane logs, because OTEL does not collect those.
+
 ## CRD updates on helm upgrade
 
 Helm installs the CRDs in `crds/` on the first `helm install` and never updates them on
