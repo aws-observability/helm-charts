@@ -126,6 +126,19 @@ jobs:
         with:
           terraform_version: "1.1.7"
 
+      # The validator runs `go test`, which otherwise downloads modules from proxy.golang.org
+      # after the chart is installed. A dropped download there fails the scenario with
+      # "[setup failed]". Fetch them first; retry only this network step, never the test.
+      - name: Download Go modules
+        run: |
+          for attempt in 1 2 3; do
+            go mod download && exit 0
+            echo "::warning::go mod download failed (attempt ${attempt}/3)"
+            sleep $((attempt * 10))
+          done
+          echo "::error::go mod download failed after 3 attempts"
+          exit 1
+
       - name: Run scenario test
         run: |
           cd integration-tests/amazon-cloudwatch-observability/terraform/minikube/scenarios/${{ matrix.scenario }}
