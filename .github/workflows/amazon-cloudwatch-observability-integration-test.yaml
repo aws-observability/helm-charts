@@ -146,6 +146,34 @@ jobs:
           terraform apply -auto-approve
           terraform destroy -auto-approve
 
+      # A Helm install that passes takes under a minute; a failed one waits the full 600s
+      # timeout and Terraform prints only "context deadline exceeded". Print what was not
+      # ready while the cluster still exists, so the cause can be read from the log.
+      - name: Dump cluster state on failure
+        if: ${{ cancelled() || failure() }}
+        run: |
+          if ! kubectl cluster-info > /dev/null 2>&1; then
+            echo "No cluster to inspect"
+            exit 0
+          fi
+          kubectl get nodes -o wide || true
+          kubectl describe nodes | sed -n '/Allocated resources/,/Events/p' || true
+          kubectl get all,jobs -A -o wide || true
+          helm -n amazon-cloudwatch status amazon-cloudwatch-observability || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -n 100 || true
+          for ns in amazon-cloudwatch cert-manager; do
+            kubectl -n "$ns" get pods --no-headers 2>/dev/null \
+              | awk '{split($2, r, "/"); if (r[1] != r[2] && $3 != "Completed") print $1}' \
+              | while read -r pod; do
+                  echo "::group::describe pod $ns/$pod"
+                  kubectl -n "$ns" describe pod "$pod" || true
+                  kubectl -n "$ns" logs "$pod" --all-containers --tail=100 || true
+                  kubectl -n "$ns" logs "$pod" --all-containers --previous --tail=100 2>/dev/null || true
+                  echo "::endgroup::"
+                done
+          done
+          kubectl -n amazon-cloudwatch logs deployment/amazon-cloudwatch-observability-controller-manager --tail=200 || true
+
       - name: Cleanup on failure
         if: ${{ cancelled() || failure() }}
         run: |
