@@ -65,6 +65,9 @@ func TestAKSOtelContainerInsights(t *testing.T) {
 	t.Run("ClusterScraperAKSConfig", func(t *testing.T) {
 		validateAKSOtelConfig(t, agentMap, "cloudwatch-agent-cluster-scraper")
 	})
+	t.Run("LogGroupPrefix", func(t *testing.T) {
+		validateAKSLogGroupPrefix(t, agentMap)
+	})
 	t.Run("ServiceAttributes", func(t *testing.T) {
 		validateAKSServiceAttributes(t, agentMap)
 	})
@@ -82,6 +85,21 @@ func TestAKSOtelContainerInsights(t *testing.T) {
 	})
 
 	t.Log("AKS OTEL Container Insights scenario validation passed")
+}
+
+// validateAKSLogGroupPrefix checks that the node agent's OTEL log groups use the azure prefix
+// that k8sMode=AKS selects, and that none use the aws prefix.
+func validateAKSLogGroupPrefix(t *testing.T, agentMap map[string]unstructured.Unstructured) {
+	otelConfig := otelConfigOf(t, agentMap, "cloudwatch-agent")
+	if otelConfig == "" {
+		return
+	}
+	for _, group := range []string{"application", "host"} {
+		assert.Contains(t, otelConfig, "/azure/otel/containerinsights/"+clusterName+"/"+group,
+			"cloudwatch-agent otelConfig should send %s logs to the azure log group", group)
+	}
+	assert.NotContains(t, otelConfig, "/aws/otel/containerinsights/",
+		"cloudwatch-agent otelConfig must not use the aws log group prefix on AKS")
 }
 
 // otelConfigOf returns the CR's spec.otelConfig, failing the test if it is missing.
