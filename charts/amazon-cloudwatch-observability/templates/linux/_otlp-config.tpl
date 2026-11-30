@@ -490,17 +490,22 @@ processors:
 
   {{- include "otel-shared.processor.awsattributelimit" . | nindent 2 }}
 
+  # The metrics endpoint accepts at most 1,000 data points per request.
   batch/cw_k8s_otlp_metrics:
     send_batch_size: 1000
     send_batch_max_size: 1000
     timeout: 10s
 
+  # The traces endpoint rejects a request with 10,000 or more spans
+  # ("Exceeding maximum span count: 10000"), which drops the whole batch.
   batch/cw_k8s_otlp_traces:
-    send_batch_size: 10000
-    send_batch_max_size: 10000
+    send_batch_size: 5000
+    send_batch_max_size: 5000
     timeout: 30s
 
   # One batch per log group and stream, which the exporter sends as headers.
+  # The logs endpoint accepts up to 10,000 records per request; its 1 MB
+  # request limit is enforced by the exporter's sending_queue.
   batch/cw_k8s_otlp_logs:
     send_batch_size: 10000
     send_batch_max_size: 10000
@@ -534,12 +539,22 @@ exporters:
       queue_size: 100
   {{- end }}
 
+  # The logs endpoint rejects a request over 1,048,576 bytes, which it measures
+  # on the decoded records, not the protobuf payload. Records with many short
+  # attributes measure up to about 4x their protobuf size, so the exporter
+  # splits each batch into requests of at most 200 KiB of protobuf. min_size 0
+  # sends every split at once, each with its batch's log group and stream.
   otlphttp/cw_k8s_otlp_logs:
     endpoint: {{ include "otlp.endpoint" (dict "context" . "service" "logs" "override" .Values.otelContainerInsights.cloudwatchLogsEndpoint) }}
     tls:
       insecure: false
     auth:
       authenticator: headers_setter/cw_k8s_otlp_logs
+    sending_queue:
+      batch:
+        sizer: bytes
+        min_size: 0
+        max_size: 204800
 
 service:
   # Internal self-telemetry off, as in the Container Insights config, so the

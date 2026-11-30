@@ -192,6 +192,14 @@ assert [n for n in x if "ci_v0" in n] == ["sigv4auth/cw_k8s_ci_v0_metrics_dest"]
 assert sorted(cfg["service"]["extensions"]) == sorted(x), cfg["service"]["extensions"]
 assert cfg["service"]["telemetry"] == {"metrics": {"level": "none"}}
 assert cfg["processors"]["batch/cw_k8s_otlp_logs"]["metadata_keys"] == ["aws.log.group.name", "aws.log.stream.name"]
+# Request limits of the CloudWatch OTLP endpoints: under 10,000 spans,
+# at most 1,000 data points, and at most 10,000 records and 1 MB of logs.
+b = {n: (cfg["processors"][n]["send_batch_size"], cfg["processors"][n]["send_batch_max_size"]) for n in
+     ["batch/cw_k8s_otlp_metrics", "batch/cw_k8s_otlp_traces", "batch/cw_k8s_otlp_logs"]}
+assert b == {"batch/cw_k8s_otlp_metrics": (1000, 1000), "batch/cw_k8s_otlp_traces": (5000, 5000),
+             "batch/cw_k8s_otlp_logs": (10000, 10000)}, b
+assert cfg["exporters"]["otlphttp/cw_k8s_otlp_logs"]["sending_queue"] == {
+    "batch": {"sizer": "bytes", "min_size": 0, "max_size": 204800}}, cfg["exporters"]["otlphttp/cw_k8s_otlp_logs"]
 '
 
 check "Default values — pod association, metadata and the identity sources" '
