@@ -13,7 +13,9 @@ on:
       - release-*
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}
+  # A new push to a branch or PR still cancels its older run. Each manual dispatch gets its
+  # own group, so a second dispatch on the same branch does not cancel the first.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
