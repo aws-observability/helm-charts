@@ -45,6 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
+      # One scenario's infra flake must not cancel the other scenarios: each one reports
+      # its own result. verify-all and the EKS jobs still require every scenario to pass.
+      fail-fast: false
       matrix:
         # TODO: add webhooks-disabled
         # Keep sorted alphabetically.
