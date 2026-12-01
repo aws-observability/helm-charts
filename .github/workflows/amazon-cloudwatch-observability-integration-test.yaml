@@ -123,6 +123,39 @@ jobs:
           driver: docker
           kubernetes-version: ${{ steps.k8s.outputs.version }}
 
+      # Every F1 hang ran the full Helm timeout and none recovered late (passing installs take
+      # under a minute), so an image pull that never finishes, or an image that does not exist
+      # yet, blocks the install with no message. Pull the images Helm waits on first. Each
+      # pull is capped and retried with jitter, so a stuck pull is cut off and named here.
+      # Only the download is retried; the chart install and the tests still run once.
+      - name: Pre-pull chart images
+        run: |
+          images=$(helm template amazon-cloudwatch-observability charts/amazon-cloudwatch-observability \
+              --namespace amazon-cloudwatch \
+              -f "integration-tests/amazon-cloudwatch-observability/terraform/minikube/scenarios/${{ matrix.scenario }}/values.yaml" \
+            | awk '/^---/ {k = ""}
+                   /^kind:/ {k = $2}
+                   k ~ /^(Deployment|DaemonSet|StatefulSet|Job)$/ && /^[ -]*image:/ {
+                     sub(/^[ -]*image:[ ]*/, ""); gsub(/"/, ""); print }' \
+            | grep -vi windows | sort -u)
+          if [ -z "${images}" ]; then
+            echo "::error::No images found in the rendered chart"
+            exit 1
+          fi
+          for image in ${images}; do
+            for attempt in 1 2 3; do
+              start=$(date +%s)
+              if minikube ssh -- sudo timeout 180 crictl pull "${image}"; then
+                echo "pulled ${image} in $(( $(date +%s) - start ))s"
+                continue 2
+              fi
+              echo "::warning::pull of ${image} failed after $(( $(date +%s) - start ))s (attempt ${attempt}/3)"
+              sleep $(( attempt * 10 + RANDOM % 10 ))
+            done
+            echo "::error::Could not pull ${image} after 3 attempts"
+            exit 1
+          done
+
       - name: Install Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
