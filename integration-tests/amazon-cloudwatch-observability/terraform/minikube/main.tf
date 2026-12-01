@@ -26,8 +26,11 @@ provider "helm" {
 
 resource "null_resource" "minikube_start" {
   provisioner "local-exec" {
+    # CI starts minikube before Terraform. A second `minikube start` on a running cluster
+    # rewrites the containerd config and restarts containerd seconds before the chart
+    # install, so reuse a running cluster and only start one when there is none.
     command = <<-EOT
-      minikube start --driver=docker --kubernetes-version=${var.k8s_version}
+      minikube status > /dev/null 2>&1 || minikube start --driver=docker --kubernetes-version=${var.k8s_version}
       minikube status
     EOT
   }
