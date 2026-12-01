@@ -67,7 +67,9 @@ resource "helm_release" "cloudwatch_observability" {
   namespace        = "amazon-cloudwatch"
   create_namespace = true
   chart            = var.helm_dir
-  timeout          = 600
+  # Passing installs take 19-50s (n=139). No install finished between 51s and 600s, so a
+  # longer wait only delays the failure and the cluster dump that follows it.
+  timeout = 300
 
   values = [file(var.helm_values_file)]
 }
