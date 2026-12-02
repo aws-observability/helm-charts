@@ -490,20 +490,30 @@ processors:
 
   {{- include "otel-shared.processor.awsattributelimit" . | nindent 2 }}
 
+  # The metrics endpoint accepts at most 1,000 data points per request.
   batch/cw_k8s_otlp_metrics:
     send_batch_size: 1000
     send_batch_max_size: 1000
     timeout: 10s
 
+  # The traces endpoint rejects a request with 10,000 or more spans
+  # ("Exceeding maximum span count: 10000"), which drops the whole batch.
+  # The exporter also splits requests at 4 MiB, under the endpoint's 5 MB.
   batch/cw_k8s_otlp_traces:
-    send_batch_size: 10000
-    send_batch_max_size: 10000
+    send_batch_size: 5000
+    send_batch_max_size: 5000
     timeout: 30s
 
   # One batch per log group and stream, which the exporter sends as headers.
+  # The logs endpoint rejects a request over 1,048,576 bytes, which it measures
+  # on the decoded records: about 90 bytes per record plus the body, and about
+  # 40 bytes per attribute plus its key and value. Short records with a few
+  # attributes measure up to 2.5x their protobuf size, so 1,000 records keeps
+  # records up to about 1 KB under the limit, and the exporter's byte split
+  # covers larger ones.
   batch/cw_k8s_otlp_logs:
-    send_batch_size: 10000
-    send_batch_max_size: 10000
+    send_batch_size: 1000
+    send_batch_max_size: 1000
     timeout: 30s
     metadata_keys:
       - aws.log.group.name
@@ -519,6 +529,12 @@ exporters:
       insecure: false
     auth:
       authenticator: sigv4auth/cw_k8s_otlp_traces_dest
+    # Spans are at most 200 KB, so one span always fits in a 4 MiB request.
+    sending_queue:
+      batch:
+        sizer: bytes
+        min_size: 0
+        max_size: 4194304
 
   {{- if $profiles }}
   # Profiles, as the agent's profiles pipeline sends them: to the CloudWatch
@@ -534,12 +550,25 @@ exporters:
       queue_size: 100
   {{- end }}
 
+  # Splits each logs batch into requests of at most 600 KiB of protobuf, which
+  # with body-heavy records (up to 1.1x their protobuf size at the endpoint)
+  # stays under its 1 MB limit. A single record over 600 KiB cannot be split:
+  # the agent's collector (v0.150) drops it and every record after it in the
+  # batch, and from collector v0.162 only that record. Records with 100 or more
+  # short attributes measure about 4x their protobuf size and still exceed
+  # 1 MB; that shape failed at this cap and passed at 200 KiB. min_size 0 only
+  # splits, never merges, so each request keeps its batch's log group and stream.
   otlphttp/cw_k8s_otlp_logs:
     endpoint: {{ include "otlp.endpoint" (dict "context" . "service" "logs" "override" .Values.otelContainerInsights.cloudwatchLogsEndpoint) }}
     tls:
       insecure: false
     auth:
       authenticator: headers_setter/cw_k8s_otlp_logs
+    sending_queue:
+      batch:
+        sizer: bytes
+        min_size: 0
+        max_size: 614400
 
 service:
   # Internal self-telemetry off, as in the Container Insights config, so the
