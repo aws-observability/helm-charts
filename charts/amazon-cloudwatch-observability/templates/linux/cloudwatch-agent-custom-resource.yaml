@@ -401,6 +401,7 @@ spec:
       fieldRef:
         fieldPath: metadata.name
   {{- end }}
+  {{- include "cloudwatch-agent.goRuntimeEnv" (dict "agentName" $agentName "env" $agent.env "resources" $prunedResources) | nindent 2 }}
   {{- with $agent.env }}
   {{- . | toYaml | nindent 2 }}
   {{- end }}
