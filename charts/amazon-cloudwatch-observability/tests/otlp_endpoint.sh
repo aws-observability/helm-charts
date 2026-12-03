@@ -553,6 +553,7 @@ cfg = render()[AGENT]["cfg"]
 e = cfg["exporters"]["otlphttp/cw_k8s_otlp_profiles"]
 assert e == {"profiles_endpoint": "https://monitoring.us-west-2.amazonaws.com/v1development/profiles",
              "tls": {"insecure": False}, "auth": {"authenticator": "sigv4auth/cw_k8s_ci_v0_metrics_dest"},
+             "compression": "gzip", "compression_params": {"level": 4},
              "sending_queue": {"queue_size": 100}}, e
 k = cfg["processors"]["k8sattributes/cw_k8s_otlp_profiles"]
 assert k["pod_association"] == [{"sources": [{"from": "resource_attribute", "name": "container.id"}]},

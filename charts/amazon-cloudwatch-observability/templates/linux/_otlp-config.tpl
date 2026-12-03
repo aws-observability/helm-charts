@@ -525,6 +525,7 @@ exporters:
 
   otlphttp/cw_k8s_otlp_traces:
     endpoint: {{ include "otlp.endpoint" (dict "context" . "service" "xray") }}
+    {{- include "otel-shared.exporter.gzip" . | nindent 4 }}
     tls:
       insecure: false
     auth:
@@ -542,6 +543,7 @@ exporters:
   # backlog can hold.
   otlphttp/cw_k8s_otlp_profiles:
     profiles_endpoint: {{ printf "%s/v1development/profiles" (.Values.otelContainerInsights.cloudwatchMetricsEndpoint | default (printf "https://monitoring.%s.amazonaws.com" .Values.region) | trimSuffix "/" | trimSuffix ":443") | quote }}
+    {{- include "otel-shared.exporter.gzip" . | nindent 4 }}
     tls:
       insecure: false
     auth:
@@ -560,6 +562,7 @@ exporters:
   # splits, never merges, so each request keeps its batch's log group and stream.
   otlphttp/cw_k8s_otlp_logs:
     endpoint: {{ include "otlp.endpoint" (dict "context" . "service" "logs" "override" .Values.otelContainerInsights.cloudwatchLogsEndpoint) }}
+    {{- include "otel-shared.exporter.gzip" . | nindent 4 }}
     tls:
       insecure: false
     auth:
