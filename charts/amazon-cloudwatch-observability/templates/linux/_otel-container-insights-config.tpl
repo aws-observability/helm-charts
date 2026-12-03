@@ -1414,9 +1414,11 @@ exporters:
     headers:
       x-aws-log-group: "/aws/otel/containerinsights/{{ .Values.clusterName }}/application"
       x-aws-log-stream: "${env:K8S_NODE_NAME}-application"
+    # Each request is one 500-record batch, so num_consumers bounds a node's
+    # log throughput: 10 rejected data at 40 MB/s of container logs.
     sending_queue:
       queue_size: 500
-      num_consumers: 10
+      num_consumers: 32
     tls:
       insecure: false
     auth:
@@ -1429,9 +1431,10 @@ exporters:
     headers:
       x-aws-log-group: "/aws/otel/containerinsights/{{ .Values.clusterName }}/host"
       x-aws-log-stream: "${env:K8S_NODE_NAME}-host"
+    # See app_logs_dest for the consumer setting.
     sending_queue:
       queue_size: 500
-      num_consumers: 10
+      num_consumers: 32
     tls:
       insecure: false
     auth:
