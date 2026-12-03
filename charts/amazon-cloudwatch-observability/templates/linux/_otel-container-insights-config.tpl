@@ -1394,6 +1394,7 @@ exporters:
   # otelContainerInsights.cloudwatchMetricsEndpoint applies to Container Insights only.
   otlphttp/cw_k8s_ci_v0_prometheuscr:
     endpoint: "https://monitoring.{{ .Values.region }}.amazonaws.com:443"
+    {{- include "otel-shared.exporter.gzip" . | nindent 4 }}
     tls:
       insecure: false
     auth:
