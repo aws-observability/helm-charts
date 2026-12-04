@@ -593,8 +593,9 @@ manager:
         enabled: "true"
       # service_events:
       #   enabled: "false"
+      #   function_instrument_enabled: "true"
       # dynamic_instrumentation:
-      #   enabled: "true"                     # not available in the .NET SDK yet; the operator passes it through
+      #   enabled: "true"
     nodejs:
       # service_events:
       #   enabled: "false"
