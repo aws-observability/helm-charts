@@ -758,6 +758,8 @@ agent:
       us-gov-west-1: 743662458514.dkr.ecr.us-gov-west-1.amazonaws.com
   enabled: true
   hostNetwork: true
+  ## When resources.limits.memory is set, each Linux agent also gets GOMEMLIMIT (80% of that limit) and GOGC=50;
+  ## a GOMEMLIMIT or GOGC entry here replaces the chart's value.
   env: []
   priorityClassName: system-node-critical
   affinity:
