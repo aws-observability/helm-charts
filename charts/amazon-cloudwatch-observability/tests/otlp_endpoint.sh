@@ -198,9 +198,9 @@ b = {n: (cfg["processors"][n]["send_batch_size"], cfg["processors"][n]["send_bat
      ["batch/cw_k8s_otlp_metrics", "batch/cw_k8s_otlp_traces", "batch/cw_k8s_otlp_logs"]}
 assert b == {"batch/cw_k8s_otlp_metrics": (1000, 1000), "batch/cw_k8s_otlp_traces": (5000, 5000),
              "batch/cw_k8s_otlp_logs": (1000, 1000)}, b
-assert cfg["exporters"]["otlphttp/cw_k8s_otlp_logs"]["sending_queue"] == {
+assert cfg["exporters"]["otlphttp/cw_k8s_otlp_logs"]["sending_queue"] == {"sizer": "bytes", "queue_size": 16777216,
     "batch": {"sizer": "bytes", "min_size": 0, "max_size": 614400}}, cfg["exporters"]["otlphttp/cw_k8s_otlp_logs"]
-assert cfg["exporters"]["otlphttp/cw_k8s_otlp_traces"]["sending_queue"] == {
+assert cfg["exporters"]["otlphttp/cw_k8s_otlp_traces"]["sending_queue"] == {"sizer": "bytes", "queue_size": 16777216,
     "batch": {"sizer": "bytes", "min_size": 0, "max_size": 4194304}}, cfg["exporters"]["otlphttp/cw_k8s_otlp_traces"]
 '
 
@@ -553,7 +553,7 @@ cfg = render()[AGENT]["cfg"]
 e = cfg["exporters"]["otlphttp/cw_k8s_otlp_profiles"]
 assert e == {"profiles_endpoint": "https://monitoring.us-west-2.amazonaws.com/v1development/profiles",
              "tls": {"insecure": False}, "auth": {"authenticator": "sigv4auth/cw_k8s_ci_v0_metrics_dest"},
-             "sending_queue": {"queue_size": 100}}, e
+             "write_buffer_size": 65536, "sending_queue": {"sizer": "bytes", "queue_size": 8388608}}, e
 k = cfg["processors"]["k8sattributes/cw_k8s_otlp_profiles"]
 assert k["pod_association"] == [{"sources": [{"from": "resource_attribute", "name": "container.id"}]},
                                 {"sources": [{"from": "connection"}]}], k["pod_association"]

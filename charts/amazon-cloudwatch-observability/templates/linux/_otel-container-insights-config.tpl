@@ -1398,6 +1398,11 @@ exporters:
       insecure: false
     auth:
       authenticator: sigv4auth/cw_k8s_ci_v0_metrics_dest
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
+    sending_queue:
+      sizer: bytes
+      queue_size: 16777216
 {{- end }}
 
 {{- if .Values.otelContainerInsights.logs.enabled }}
@@ -1414,8 +1419,11 @@ exporters:
     headers:
       x-aws-log-group: "/aws/otel/containerinsights/{{ .Values.clusterName }}/application"
       x-aws-log-stream: "${env:K8S_NODE_NAME}-application"
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
     sending_queue:
-      queue_size: 500
+      sizer: bytes
+      queue_size: 33554432
       num_consumers: 10
     tls:
       insecure: false
@@ -1429,8 +1437,10 @@ exporters:
     headers:
       x-aws-log-group: "/aws/otel/containerinsights/{{ .Values.clusterName }}/host"
       x-aws-log-stream: "${env:K8S_NODE_NAME}-host"
+    write_buffer_size: 65536
     sending_queue:
-      queue_size: 500
+      sizer: bytes
+      queue_size: 8388608
       num_consumers: 10
     tls:
       insecure: false
