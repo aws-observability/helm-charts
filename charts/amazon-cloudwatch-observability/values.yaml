@@ -563,7 +563,7 @@ manager:
           statefulsets: []
   autoInstrumentationConfiguration:
     ## service_events and dynamic_instrumentation configure subfeatures of Application Signals.
-    ## Supported for java, python, and nodejs only. The OTLP endpoints (service_events) and API URL
+    ## Supported for java, python, dotnet and nodejs. The OTLP endpoints (service_events) and API URL
     ## (dynamic_instrumentation) are always routed to the CloudWatch Agent by the operator and are not
     ## configurable here. These toggles are unset by default; leaving them unset means the ADOT SDK
     ## default applies (Service Events follows OTEL_AWS_APPLICATION_SIGNALS_ENABLED).
@@ -591,6 +591,10 @@ manager:
     dotnet:
       runtime_metrics:
         enabled: "true"
+      # service_events:
+      #   enabled: "false"
+      # dynamic_instrumentation:
+      #   enabled: "true"                     # not available in the .NET SDK yet; the operator passes it through
     nodejs:
       # service_events:
       #   enabled: "false"
