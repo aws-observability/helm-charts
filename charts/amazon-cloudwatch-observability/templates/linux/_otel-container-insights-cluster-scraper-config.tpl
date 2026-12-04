@@ -1041,6 +1041,11 @@ exporters:
       insecure: false
     auth:
       authenticator: sigv4auth/cw_k8s_ci_v0_cwotel
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
+    sending_queue:
+      sizer: bytes
+      queue_size: 16777216
 
 {{- if dig "enabled" false (.Values.otelPrometheusMonitor | default dict) }}
   # ServiceMonitor/PodMonitor series always go to the regional endpoint;
@@ -1051,6 +1056,11 @@ exporters:
       insecure: false
     auth:
       authenticator: sigv4auth/cw_k8s_ci_v0_cwotel
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
+    sending_queue:
+      sizer: bytes
+      queue_size: 16777216
 {{- end }}
 
 service:

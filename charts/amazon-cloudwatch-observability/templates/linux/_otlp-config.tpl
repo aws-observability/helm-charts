@@ -530,7 +530,11 @@ exporters:
     auth:
       authenticator: sigv4auth/cw_k8s_otlp_traces_dest
     # Spans are at most 200 KB, so one span always fits in a 4 MiB request.
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
     sending_queue:
+      sizer: bytes
+      queue_size: 16777216
       batch:
         sizer: bytes
         min_size: 0
@@ -538,16 +542,18 @@ exporters:
 
   {{- if $profiles }}
   # Profiles, as the agent's profiles pipeline sends them: to the CloudWatch
-  # development profiles API, with a bounded send queue to limit the memory a
-  # backlog can hold.
+  # development profiles API, with a byte-bounded send queue (see "Memory
+  # bounds" in _otel-shared.tpl).
   otlphttp/cw_k8s_otlp_profiles:
     profiles_endpoint: {{ printf "%s/v1development/profiles" (.Values.otelContainerInsights.cloudwatchMetricsEndpoint | default (printf "https://monitoring.%s.amazonaws.com" .Values.region) | trimSuffix "/" | trimSuffix ":443") | quote }}
     tls:
       insecure: false
     auth:
       authenticator: sigv4auth/cw_k8s_ci_v0_metrics_dest
+    write_buffer_size: 65536
     sending_queue:
-      queue_size: 100
+      sizer: bytes
+      queue_size: 8388608
   {{- end }}
 
   # Splits each logs batch into requests of at most 600 KiB of protobuf, which
@@ -564,7 +570,11 @@ exporters:
       insecure: false
     auth:
       authenticator: headers_setter/cw_k8s_otlp_logs
+    # Byte-bounded queue, see "Memory bounds" in _otel-shared.tpl.
+    write_buffer_size: 65536
     sending_queue:
+      sizer: bytes
+      queue_size: 16777216
       batch:
         sizer: bytes
         min_size: 0

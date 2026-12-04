@@ -7,9 +7,9 @@ HELM=helm
 GOIMPORTS = $(TOOLS_BIN_DIR)/goimports
 LINTER = $(TOOLS_BIN_DIR)/golangci-lint
 
-.PHONY: all deps tidy helm-lint helm-flag-matrix helm-yaml-injection helm-cert-manager helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling helm-crd-upgrade-job check_secrets fmt lint install-goimports install-golangci-lint
+.PHONY: all deps tidy helm-lint helm-flag-matrix helm-yaml-injection helm-cert-manager helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling helm-crd-upgrade-job helm-exporter-memory-bounds check_secrets fmt lint install-goimports install-golangci-lint
 
-all: deps tidy check_secrets fmt lint helm-lint helm-flag-matrix helm-yaml-injection helm-cert-manager helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling helm-crd-upgrade-job
+all: deps tidy check_secrets fmt lint helm-lint helm-flag-matrix helm-yaml-injection helm-cert-manager helm-neuron-shape helm-kserve-shape helm-vllm-shape helm-sglang-shape helm-model-server-shape helm-ray-shape helm-knative-shape helm-otel-ci-filters helm-otlp-endpoint helm-availability-zone helm-dcgm-metrics-csv helm-service-identity-exec helm-prometheus-monitor-matrix helm-java-profiling helm-crd-upgrade-job helm-exporter-memory-bounds
 
 install-goimports:
 	GOBIN=$(TOOLS_BIN_DIR) go install golang.org/x/tools/cmd/goimports@v0.40.0
@@ -91,3 +91,6 @@ helm-java-profiling:
 
 helm-crd-upgrade-job:
 	bash charts/amazon-cloudwatch-observability/tests/crd_upgrade_job.sh
+
+helm-exporter-memory-bounds:
+	bash charts/amazon-cloudwatch-observability/tests/exporter_memory_bounds.sh
