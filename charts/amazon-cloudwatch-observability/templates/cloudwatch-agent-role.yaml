@@ -7,9 +7,16 @@ metadata:
   labels:
     {{- include "amazon-cloudwatch-observability.labels" . | nindent 4}}
 rules:
+# Container Insights leader election lock. The agent uses cwagent-clusterleader
+# on EKS and the receiver default otel-container-insight-clusterleader elsewhere.
 - apiGroups: [""]
   resources: ["configmaps"]
-  verbs: ["create", "update"]
+  resourceNames: ["cwagent-clusterleader", "otel-container-insight-clusterleader"]
+  verbs: ["get", "update"]
+# Kubernetes RBAC cannot restrict create by resource name.
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["create"]
 - apiGroups: ["coordination.k8s.io"]
   resources: ["leases"]
   verbs: ["get", "list", "watch", "create", "update", "delete"]
