@@ -982,7 +982,7 @@ processors:
       metadata:
         - k8s.pod.uid
         - k8s.node.name
-        - k8s.deployment.name
+        # Not k8s.deployment.name: see otel-shared.deploymentNameStatements.
         - k8s.statefulset.name
         - k8s.daemonset.name
         - k8s.replicaset.name
@@ -993,6 +993,7 @@ processors:
       annotations:
         {{- include "service-identity.extractAnnotations" . | nindent 8 }}
       labels:
+        {{- include "otel-shared.podTemplateHashExtract" . | nindent 8 }}
         {{- include "otel-container-insights.k8sattributesLabels" (dict "Values" .Values "from" "pod") | trim | nindent 8 }}
         {{- with include "service-identity.extractLabels" . | trim }}
         {{- . | nindent 8 }}
@@ -1059,6 +1060,7 @@ processors:
     metric_statements:
       - context: datapoint
         statements:
+          {{- include "otel-shared.deploymentNameStatements" (dict "r" "resource.attributes") | nindent 10 }}
           - set(resource.attributes["k8s.workload.name"], resource.attributes["k8s.deployment.name"]) where resource.attributes["k8s.deployment.name"] != nil
           - set(resource.attributes["k8s.workload.type"], "Deployment") where resource.attributes["k8s.deployment.name"] != nil
           - set(resource.attributes["k8s.workload.name"], resource.attributes["k8s.statefulset.name"]) where resource.attributes["k8s.workload.name"] == nil and resource.attributes["k8s.statefulset.name"] != nil
@@ -1285,6 +1287,7 @@ processors:
           # Derive k8s.workload.name and k8s.workload.type — matches metrics'
           # transform/cw_k8s_ci_v0_set_workload exactly so metrics and logs use
           # the same workload identity for the same pod.
+          {{- include "otel-shared.deploymentNameStatements" (dict "r" "attributes") | nindent 10 }}
           - set(attributes["k8s.workload.name"], attributes["k8s.deployment.name"]) where attributes["k8s.deployment.name"] != nil
           - set(attributes["k8s.workload.type"], "Deployment") where attributes["k8s.deployment.name"] != nil
           - set(attributes["k8s.workload.name"], attributes["k8s.statefulset.name"]) where attributes["k8s.workload.name"] == nil and attributes["k8s.statefulset.name"] != nil

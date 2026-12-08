@@ -213,8 +213,20 @@ assert p["pod_association"] == [
     {"sources": [{"from": "resource_attribute", "name": "k8s.pod.name"}, {"from": "resource_attribute", "name": "k8s.namespace.name"}]},
     {"sources": [{"from": "connection"}]}], p["pod_association"]
 for m in ["k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.pod.start_time", "k8s.container.name", "k8s.node.name",
-          "k8s.deployment.name", "k8s.replicaset.name", "k8s.statefulset.name", "k8s.daemonset.name", "k8s.job.name", "k8s.cronjob.name"]:
+          "k8s.replicaset.name", "k8s.statefulset.name", "k8s.daemonset.name", "k8s.job.name", "k8s.cronjob.name"]:
     assert m in p["extract"]["metadata"], m
+# k8s.deployment.name comes from the ReplicaSet name and the pod-template-hash label, not
+# from the processor, which would start a cluster-wide ReplicaSet informer per pipeline.
+assert "k8s.deployment.name" not in p["extract"]["metadata"]
+assert {"tag_name": "_tmp.k8s.pod_template_hash", "key": "pod-template-hash", "from": "pod"} in p["extract"]["labels"]
+assert "k8s.deployment.name" not in cfg["processors"]["k8sattributes/cw_k8s_otlp_profiles"]["extract"]["metadata"]
+for group in ["log_statements", "metric_statements", "profile_statements", "trace_statements"]:
+    s = statements(cfg, "transform/cw_k8s_otlp_enrich", group)
+    d = [i for i, x in enumerate(s) if x.startswith("set(resource.attributes[\"k8s.deployment.name\"], TrimSuffix(")]
+    w = [i for i, x in enumerate(s) if "[\"k8s.workload.name\"]" in x]
+    assert len(d) == 1 and d[0] < min(w), (group, d, w)
+    assert s[d[0] + 1] == "delete_key(resource.attributes, \"_tmp.k8s.pod_template_hash\")", s[d[0] + 1]
+    assert " where (resource.attributes[\"k8s.deployment.name\"] == nil or resource.attributes[\"k8s.deployment.name\"] == \"\") and " in s[d[0]], "a sender-set k8s.deployment.name is kept"
 assert [x["key"] for x in p["extract"]["annotations"]] == ["resource.opentelemetry.io/" + k for k in ["service.name", "service.namespace", "service.version", "service.instance.id"]]
 assert [x for x in p["extract"]["labels"] if x.get("tag_name", "").startswith("_tmp.service_identity.")] == [], "well-known labels are opt-in"
 p = render("--set", "otelServiceIdentity.useAppLabels=true")[AGENT]["cfg"]["processors"]["k8sattributes/cw_k8s_otlp_pod"]

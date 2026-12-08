@@ -637,6 +637,11 @@ def all_labels(source):
 def assert_labels(source, rules):
     for agent in ('$NODE', '$SCRAPER'):
         got = processor(agent, 'k8sattributes/cw_k8s_ci_v0_' + source)['extract']['labels']
+        # The node agent's pod processor also extracts pod-template-hash, whatever the
+        # filters, to derive k8s.deployment.name (otel-shared.deploymentNameStatements).
+        if agent == '$NODE' and source == 'pod':
+            assert got[0] == {'tag_name': '_tmp.k8s.pod_template_hash', 'key': 'pod-template-hash', 'from': 'pod'}, (agent, got)
+            got = got[1:]
         assert got == rules, (agent, got)
 
 def logs_labels(*statements):

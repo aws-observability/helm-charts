@@ -214,6 +214,7 @@ what the sender set, as in Container Insights.
      sets only for a zonal cluster, so a regional cluster's ID stays locations/<region>. */}}
 {{- $statements = append $statements
   (printf "set(%s[\"cloud.availability_zone\"], %s[\"k8s.pod.label.topology.kubernetes.io/zone\"]) where %s[\"k8s.pod.label.topology.kubernetes.io/zone\"] != nil and not IsMatch(%s[\"k8s.pod.label.topology.kubernetes.io/zone\"], \"^[0-9]+$\")" $r $r $r $r) }}
+{{- $statements = concat $statements (include "otel-shared.deploymentNameStatements" (dict "r" $r) | fromYamlArray) }}
 {{- $statements = concat $statements (list
   (printf "set(%s[\"k8s.workload.name\"], %s[\"k8s.deployment.name\"]) where %s[\"k8s.deployment.name\"] != nil" $r $r $r)
   (printf "set(%s[\"k8s.workload.type\"], \"Deployment\") where %s[\"k8s.deployment.name\"] != nil" $r $r)) }}
@@ -262,7 +263,7 @@ extract:
     - k8s.pod.start_time
     - k8s.container.name
     - k8s.node.name
-    - k8s.deployment.name
+    # Not k8s.deployment.name: see otel-shared.deploymentNameStatements.
     - k8s.replicaset.name
     - k8s.statefulset.name
     - k8s.daemonset.name
@@ -271,6 +272,7 @@ extract:
   annotations:
     {{- include "service-identity.extractAnnotations" . | nindent 4 }}
   labels:
+    {{- include "otel-shared.podTemplateHashExtract" . | nindent 4 }}
     {{- include "otel-container-insights.k8sattributesLabels" (dict "Values" .Values "from" "pod") | trim | nindent 4 }}
     {{- with include "service-identity.extractLabels" . | trim }}
     {{- . | nindent 4 }}
