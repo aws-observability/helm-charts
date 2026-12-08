@@ -1248,25 +1248,20 @@ processors:
       - k8s.namespace.name
       - k8s.container.name
 
-  transform/cw_k8s_ci_v0_ebs_csi_promote:
-    error_mode: ignore
-    metric_statements:
-      - context: datapoint
-        statements:
-          - set(resource.attributes["instance_id"], attributes["instance_id"]) where attributes["instance_id"] != nil
-          - set(resource.attributes["volume_id"], attributes["volume_id"]) where attributes["volume_id"] != nil
-          - delete_key(attributes, "instance_id") where attributes["instance_id"] != nil
-          - delete_key(attributes, "volume_id") where attributes["volume_id"] != nil
+  # The EBS CSI and LIS CSI receivers emit one resource per scrape, with
+  # instance_id and volume_id on the datapoints. Grouping by those keys moves
+  # them to the resource and gives each volume its own resource. Datapoints
+  # without a volume, such as the NVMe collector metrics, keep a resource
+  # without volume_id.
+  groupbyattrs/cw_k8s_ci_v0_ebs_csi:
+    keys:
+      - instance_id
+      - volume_id
 
-  transform/cw_k8s_ci_v0_lis_csi_promote:
-    error_mode: ignore
-    metric_statements:
-      - context: datapoint
-        statements:
-          - set(resource.attributes["instance_id"], attributes["instance_id"]) where attributes["instance_id"] != nil
-          - set(resource.attributes["volume_id"], attributes["volume_id"]) where attributes["volume_id"] != nil
-          - delete_key(attributes, "instance_id") where attributes["instance_id"] != nil
-          - delete_key(attributes, "volume_id") where attributes["volume_id"] != nil
+  groupbyattrs/cw_k8s_ci_v0_lis_csi:
+    keys:
+      - instance_id
+      - volume_id
 
   {{- if include "otel-container-insights.metricsNamespaceFilterEnabled" . }}
 
@@ -1650,7 +1645,7 @@ service:
         - transform/cw_k8s_ci_v0_set_unit
         - metricstarttime/cw_k8s_ci_v0
         - transform/cw_k8s_ci_v0_set_cluster_name
-        - transform/cw_k8s_ci_v0_ebs_csi_promote
+        - groupbyattrs/cw_k8s_ci_v0_ebs_csi
         - transform/cw_k8s_ci_v0_set_node_name
         - transform/cw_k8s_ci_v0_promote_node_name
         - resourcedetection/cw_k8s_ci_v0
@@ -1828,7 +1823,7 @@ service:
         - transform/cw_k8s_ci_v0_set_unit
         - metricstarttime/cw_k8s_ci_v0
         - transform/cw_k8s_ci_v0_set_cluster_name
-        - transform/cw_k8s_ci_v0_lis_csi_promote
+        - groupbyattrs/cw_k8s_ci_v0_lis_csi
         - transform/cw_k8s_ci_v0_set_node_name
         - transform/cw_k8s_ci_v0_promote_node_name
         - resourcedetection/cw_k8s_ci_v0
