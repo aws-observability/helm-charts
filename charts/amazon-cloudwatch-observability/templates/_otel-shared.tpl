@@ -59,6 +59,40 @@ resourcedetection/cw_k8s_ci_v0:
   {{- end }}
 {{- end -}}
 
+{{/*
+k8s.deployment.name without a ReplicaSet informer. The per-node agent's pod
+k8sattributes processors do not extract k8s.deployment.name: with the agent's
+k8sattributesprocessor (v0.150), extracting it starts a ReplicaSet informer that
+lists and watches every ReplicaSet in the cluster, once per processor instance,
+and the collector creates one instance per pipeline. On a large cluster that
+costs every agent pod GiBs of memory and loads the API server. The processor's
+deployment_name_from_replicaset option avoids the informer, but in v0.150 it
+only strips 10-character pod-template-hash suffixes, so it misses about one
+Deployment in five, and v1.x removes the option. Instead the processor extracts
+the pod's pod-template-hash label, and these statements strip "-<hash>" from
+the ReplicaSet name, as k8sattributesprocessor v1.x does. Only Deployment
+ReplicaSets set the label on their pods. As k8sattributes does, a value the
+sender already set is kept. When the agent moves to k8sattributesprocessor
+v1.x, which derives the name without an informer, extract k8s.deployment.name
+again and remove these two helpers.
+*/}}
+{{- define "otel-shared.podTemplateHashExtract" -}}
+- tag_name: "_tmp.k8s.pod_template_hash"
+  key: "pod-template-hash"
+  from: pod
+{{- end -}}
+
+{{/* The statements that set k8s.deployment.name and drop the hash, for attributes prefix .r. */}}
+{{- define "otel-shared.deploymentNameStatements" -}}
+{{- $r := .r }}
+{{- $rs := printf "%s[\"k8s.replicaset.name\"]" $r }}
+{{- $hash := printf "%s[\"_tmp.k8s.pod_template_hash\"]" $r }}
+{{- $suffix := printf "Concat([\"-\", %s], \"\")" $hash }}
+{{- $name := printf "%s[\"k8s.deployment.name\"]" $r }}
+- {{ printf "set(%s, TrimSuffix(%s, %s)) where (%s == nil or %s == \"\") and %s != nil and %s != nil and HasSuffix(%s, %s)" $name $rs $suffix $name $name $rs $hash $rs $suffix | quote }}
+- {{ printf "delete_key(%s, \"_tmp.k8s.pod_template_hash\")" $r | quote }}
+{{- end -}}
+
 {{/* Node labels, filtered by otelFilters.nodeLabels, for records that carry k8s.node.name. */}}
 {{- define "otel-shared.processor.k8sattributesNode" -}}
 k8sattributes/cw_k8s_ci_v0_node:
