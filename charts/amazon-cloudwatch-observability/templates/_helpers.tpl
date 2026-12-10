@@ -534,6 +534,26 @@ Accepts a dict with "name" (the values path, for messages) and "selector".
 {{- end -}}
 {{- end -}}
 
+{{/*
+First path segment of the CloudWatch Logs log groups.
+logGroupPrefix, when set, is used as given (leading and trailing "/" are removed).
+Otherwise it follows k8sMode: AKS -> "azure", GKE -> "gcp", anything else
+(EKS, ROSA, K8S, ...) -> "aws".
+Used for both the Fluent Bit (/<prefix>/containerinsights/...) and OTEL
+(/<prefix>/otel/containerinsights/...) log groups.
+*/}}
+{{- define "cloudwatch-agent.log-group-prefix" -}}
+{{- if .Values.logGroupPrefix -}}
+{{- .Values.logGroupPrefix | toString | trimAll "/" | required "logGroupPrefix must contain more than \"/\" characters, or be empty." -}}
+{{- else if eq (.Values.k8sMode | toString) "AKS" -}}
+azure
+{{- else if eq (.Values.k8sMode | toString) "GKE" -}}
+gcp
+{{- else -}}
+aws
+{{- end -}}
+{{- end -}}
+
 {{- define "cloudwatch-agent.build-default-otel-config" -}}
 {{- $agentName := .agentName -}}
 {{- $ctx := .context -}}
