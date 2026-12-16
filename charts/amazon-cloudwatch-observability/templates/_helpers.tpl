@@ -223,8 +223,8 @@ the user has explicitly set it.
 {{- $config := dict -}}
 {{- range $lang := list "java" "python" "dotnet" "nodejs" -}}
 {{- $langConfig := merge (deepCopy (index $.Values.manager.autoInstrumentationResources $lang)) (deepCopy (index $.Values.manager.autoInstrumentationConfiguration $lang | default dict)) -}}
-{{/* service_events is supported for java, python, nodejs only (no dotnet SDK) */}}
-{{- if and (not $serviceEventsSupported) (ne $lang "dotnet") -}}
+{{/* service_events is supported for java, python, dotnet and nodejs */}}
+{{- if not $serviceEventsSupported -}}
 {{- $serviceEvents := deepCopy (index $langConfig "service_events" | default dict) -}}
 {{- if not (hasKey $serviceEvents "enabled") -}}
 {{- $_ := set $serviceEvents "enabled" "false" -}}
