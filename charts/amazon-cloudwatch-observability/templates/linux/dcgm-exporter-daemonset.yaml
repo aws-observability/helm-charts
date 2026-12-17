@@ -50,6 +50,36 @@ DCGM_FI_DEV_NVLINK_CRC_DATA_ERROR_TOTAL, counter, NVLink data CRC errors for all
 DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL, counter, NVLink link recoveries that failed and took the link down (NVLink 5 and later).
 DCGM_FI_DEV_NVLINK_ECC_ERROR_TOTAL, counter, NVLink ECC data errors for all links.
 DCGM_FI_DRIVER_VERSION, label, Driver Version.` }}
+{{- /*
+  dcgmExporter.profiling decides whether the DCGM_FI_PROF_* (profiling) fields are requested:
+  "enabled" always, "disabled" never, "auto" everywhere except AKS (see the
+  dcgm-exporter.profiling helper for how the value is read and validated).
+
+  Why it exists: on pre-Hopper GPUs only one DCGM hostengine per node can hold the GPU's
+  profiling counters. Any number of clients of that one engine can read DCGM_FI_PROF_* from
+  it, but a second engine cannot, and the failure is fatal, not partial: dcgm-exporter fails
+  to start with "The third-party Profiling module returned an unrecoverable error", so the
+  node reports no GPU metrics at all.
+
+  An AKS managed GPU pool (--enable-managed-gpu) runs AKS's own dcgm-exporter as a host
+  service on :19400. That exporter embeds its own hostengine, and takes the counters at
+  boot. (The host's nvidia-dcgm service is not the holder: nothing connects to it, so
+  pointing this exporter at it, with --remote-hostengine-info, does not help.) This
+  exporter embeds its own engine too, so it loses. Leaving the profiling fields out lets it
+  run; AKS's exporter still serves five of them on :19400, and with `auto` the agent scrapes
+  those five (see the dcgm_host receiver in _otel-container-insights-config.tpl).
+  The DCGM_EXP_* fields are computed by the exporter itself, not by the profiling module,
+  so they stay.
+
+  `auto` cannot tell a managed pool from a driver-only one: k8sMode is cluster-wide, and
+  Helm renders one field list that every node receives. On a cluster whose GPU pools are all
+  driver-only or bring-your-own-driver, where nothing competes for the counters, set
+  dcgmExporter.profiling to "enabled".
+*/}}
+{{- $profiling := include "dcgm-exporter.profiling" . }}
+{{- if or (eq $profiling "disabled") (and (eq $profiling "auto") (eq .Values.k8sMode "AKS")) }}
+{{- $metricsConfig = regexReplaceAll "(?m)^DCGM_FI_PROF_.*\n?" $metricsConfig "" }}
+{{- end }}
 apiVersion: cloudwatch.aws.amazon.com/v1alpha1
 kind: DcgmExporter
 metadata:
@@ -58,15 +88,23 @@ metadata:
   labels:
     k8s-app: {{ include "dcgm-exporter.name" . }}
     version: v1
+  {{- /*
+    The DcgmExporter CRD has no pod-annotation field. The operator copies the
+    CR's own metadata.annotations onto the exporter pods, so they are set here.
+  */}}
+  {{- $dcgmAnnotations := include "amazon-cloudwatch-observability.common.podAnnotations" (dict "component" .Values.dcgmExporter "context" .) }}
+  {{- with $dcgmAnnotations }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   image: {{ template "dcgm-exporter.image" . }}
   {{- with .Values.dcgmExporter.nodeSelector }}
   nodeSelector: {{- toYaml . | nindent 4 }}
   {{- end }}
   serviceAccount: {{ template "dcgm-exporter.serviceAccountName" . }}
-  {{- with .Values.dcgmExporter.affinity }}
-  affinity: {{- toYaml . | nindent 4 }}
-  {{- end }}
+  affinity:
+    {{- include "dcgm-exporter.affinity" . | nindent 4 }}
   {{- with .Values.dcgmExporter.resources }}
   resources: {{- toYaml . | nindent 4}}
   {{- end }}

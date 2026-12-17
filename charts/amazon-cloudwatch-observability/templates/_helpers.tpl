@@ -1043,6 +1043,215 @@ Create the name of the service account to use for dcgm exporter
 {{- end }}
 
 {{/*
+Whether the DCGM exporter asks for the DCGM_FI_PROF_* (profiling) fields, from
+dcgmExporter.profiling. Returns auto, enabled or disabled. A boolean is accepted as enabled
+or disabled (Helm's `default` would turn false into auto, so it is handled here), null means
+auto, and anything else fails the render.
+*/}}
+{{- define "dcgm-exporter.profiling" -}}
+{{- $profiling := .Values.dcgmExporter.profiling -}}
+{{- if kindIs "invalid" $profiling -}}
+{{- $profiling = "auto" -}}
+{{- end -}}
+{{- if kindIs "bool" $profiling -}}
+{{- $profiling = ternary "enabled" "disabled" $profiling -}}
+{{- end -}}
+{{- if not (has $profiling (list "auto" "enabled" "disabled")) -}}
+{{- fail (printf "dcgmExporter.profiling must be auto, enabled or disabled (or a boolean), got %v" $profiling) -}}
+{{- end -}}
+{{- $profiling -}}
+{{- end -}}
+
+{{/*
+"true" when the agent scrapes AKS's own DCGM exporter, and only for its profiling fields.
+That is the case on AKS with dcgmExporter.profiling left at auto: this chart's exporter then
+leaves the profiling fields out, because on a managed GPU pool AKS's exporter holds the
+profiling counters, and the agent takes them from AKS's exporter instead. It is off for
+enabled (this exporter serves them, a scrape would report them twice) and for disabled (no
+profiling metrics were asked for). Empty otherwise.
+*/}}
+{{- define "dcgm-exporter.aksHostProfiling" -}}
+{{- if and (eq .Values.k8sMode "AKS") .Values.dcgmExporter.enabled (eq (include "dcgm-exporter.profiling" .) "auto") -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Node affinity for the DCGM exporter.
+Uses dcgmExporter.affinity when it is set, otherwise the default for the
+platform named by k8sMode.
+*/}}
+{{- define "dcgm-exporter.affinity" -}}
+{{- if .Values.dcgmExporter.affinity -}}
+{{- toYaml .Values.dcgmExporter.affinity -}}
+{{- else if eq .Values.k8sMode "AKS" -}}
+nodeAffinity:
+  requiredDuringSchedulingIgnoredDuringExecution:
+    nodeSelectorTerms:
+      # AKS labels NVIDIA GPU nodes with kubernetes.azure.com/accelerator.
+      # The bare `accelerator` label is deprecated but is still present on
+      # older nodes, so both are accepted. Separate terms are ORed.
+      - matchExpressions:
+          - key: kubernetes.azure.com/accelerator
+            operator: In
+            values: ["nvidia"]
+      - matchExpressions:
+          - key: accelerator
+            operator: In
+            values: ["nvidia"]
+{{- else -}}
+nodeAffinity:
+  requiredDuringSchedulingIgnoredDuringExecution:
+    nodeSelectorTerms:
+      - matchExpressions:
+          - key: node.kubernetes.io/instance-type
+            operator: In
+            values:{{/* NVIDIA GPU instance types */}}
+              - g3.4xlarge
+              - g3.8xlarge
+              - g3.16xlarge
+              - g3s.xlarge
+              - g4ad.2xlarge
+              - g4ad.4xlarge
+              - g4ad.8xlarge
+              - g4ad.16xlarge
+              - g4ad.xlarge
+              - g4dn.2xlarge
+              - g4dn.4xlarge
+              - g4dn.8xlarge
+              - g4dn.12xlarge
+              - g4dn.16xlarge
+              - g4dn.metal
+              - g4dn.xlarge
+              - g5.2xlarge
+              - g5.4xlarge
+              - g5.8xlarge
+              - g5.12xlarge
+              - g5.16xlarge
+              - g5.24xlarge
+              - g5.48xlarge
+              - g5.xlarge
+              - g5g.2xlarge
+              - g5g.4xlarge
+              - g5g.8xlarge
+              - g5g.16xlarge
+              - g5g.metal
+              - g5g.xlarge
+              - g6.2xlarge
+              - g6.4xlarge
+              - g6.8xlarge
+              - g6.12xlarge
+              - g6.16xlarge
+              - g6.24xlarge
+              - g6.48xlarge
+              - g6.xlarge
+              - g6e.2xlarge
+              - g6e.4xlarge
+              - g6e.8xlarge
+              - g6e.12xlarge
+              - g6e.16xlarge
+              - g6e.24xlarge
+              - g6e.48xlarge
+              - g6e.xlarge
+              - g7e.2xlarge
+              - g7e.4xlarge
+              - g7e.8xlarge
+              - g7e.12xlarge
+              - g7e.24xlarge
+              - g7e.48xlarge
+              - gr6.4xlarge
+              - gr6.8xlarge
+              - p2.8xlarge
+              - p2.16xlarge
+              - p2.xlarge
+              - p3.2xlarge
+              - p3.8xlarge
+              - p3.16xlarge
+              - p3dn.24xlarge
+              - p4d.24xlarge
+              - p4de.24xlarge
+              - p5.48xlarge
+              - p5e.48xlarge
+              - p5en.48xlarge
+              - p6-b200.48xlarge
+              - p6-b300.48xlarge
+              - p6e-gb200.36xlarge
+              - ml.g3.4xlarge
+              - ml.g3.8xlarge
+              - ml.g3.16xlarge
+              - ml.g3s.xlarge
+              - ml.g4ad.2xlarge
+              - ml.g4ad.4xlarge
+              - ml.g4ad.8xlarge
+              - ml.g4ad.16xlarge
+              - ml.g4ad.xlarge
+              - ml.g4dn.2xlarge
+              - ml.g4dn.4xlarge
+              - ml.g4dn.8xlarge
+              - ml.g4dn.12xlarge
+              - ml.g4dn.16xlarge
+              - ml.g4dn.metal
+              - ml.g4dn.xlarge
+              - ml.g5.2xlarge
+              - ml.g5.4xlarge
+              - ml.g5.8xlarge
+              - ml.g5.12xlarge
+              - ml.g5.16xlarge
+              - ml.g5.24xlarge
+              - ml.g5.48xlarge
+              - ml.g5.xlarge
+              - ml.g5g.2xlarge
+              - ml.g5g.4xlarge
+              - ml.g5g.8xlarge
+              - ml.g5g.16xlarge
+              - ml.g5g.metal
+              - ml.g5g.xlarge
+              - ml.g6.2xlarge
+              - ml.g6.4xlarge
+              - ml.g6.8xlarge
+              - ml.g6.12xlarge
+              - ml.g6.16xlarge
+              - ml.g6.24xlarge
+              - ml.g6.48xlarge
+              - ml.g6.xlarge
+              - ml.g6e.2xlarge
+              - ml.g6e.4xlarge
+              - ml.g6e.8xlarge
+              - ml.g6e.12xlarge
+              - ml.g6e.16xlarge
+              - ml.g6e.24xlarge
+              - ml.g6e.48xlarge
+              - ml.g6e.xlarge
+              - ml.g7e.2xlarge
+              - ml.g7e.4xlarge
+              - ml.g7e.8xlarge
+              - ml.g7e.12xlarge
+              - ml.g7e.24xlarge
+              - ml.g7e.48xlarge
+              - ml.gr6.4xlarge
+              - ml.gr6.8xlarge
+              - ml.p2.8xlarge
+              - ml.p2.16xlarge
+              - ml.p2.xlarge
+              - ml.p3.2xlarge
+              - ml.p3.8xlarge
+              - ml.p3.16xlarge
+              - ml.p3dn.24xlarge
+              - ml.p4d.24xlarge
+              - ml.p4de.24xlarge
+              - ml.p5.48xlarge
+              - ml.p5e.48xlarge
+              - ml.p5en.48xlarge
+              - ml.p6-b200.48xlarge
+              - ml.p6e-gb200.36xlarge
+          - key: eks.amazonaws.com/compute-type
+            operator: NotIn
+            values:
+              - fargate
+{{- end -}}
+{{- end }}
+
+{{/*
 Create the name of the service account to use for neuron monitor
 */}}
 {{- define "neuron-monitor.serviceAccountName" -}}

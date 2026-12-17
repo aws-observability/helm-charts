@@ -665,6 +665,133 @@ The NVIDIA DCGM exporter runs on every NVIDIA GPU node when `dcgmExporter.enable
 the default. It collects 51 DCGM fields and the driver version label. The list is
 `$metricsConfig` in `templates/linux/dcgm-exporter-daemonset.yaml`.
 
+### DCGM exporter on AKS
+
+On AKS (`k8sMode: AKS`) the exporter is scheduled on every NVIDIA GPU node, which AKS labels
+`kubernetes.azure.com/accelerator=nvidia`. Older nodes can carry only the deprecated `accelerator=nvidia`
+label, so the chart accepts either one. Set `dcgmExporter.affinity` to replace this default; on every
+platform a value you set is used as written.
+
+AKS creates NVIDIA GPU node pools in three ways. The exporter runs on all three. What differs is what has
+to be installed first:
+
+| Node pool | Created with | AKS installs | Install before the exporter |
+|---|---|---|---|
+| Managed | `--enable-managed-gpu` | the driver, the device plugin and its own DCGM exporter (a host service on port 19400) | nothing |
+| Driver-only | the default for GPU VM sizes | the driver | a device plugin, so that pods can request GPUs |
+| Bring-your-own driver | `--gpu-driver None` | nothing | the driver, container toolkit and device plugin; see [below](#bring-your-own-driver) |
+
+A driver-only pool has no device plugin, so pods cannot request `nvidia.com/gpu` until one is installed. On AKS,
+[NVIDIA's device plugin chart](https://github.com/NVIDIA/k8s-device-plugin) needs two overrides. Its default
+affinity selects nodes by Node Feature Discovery labels, which AKS does not set, so it would match no node.
+Select the pool by the label AKS does set instead:
+
+```bash
+helm upgrade --install nvdp nvdp/nvidia-device-plugin -n nvidia-device-plugin --create-namespace \
+  --set affinity=null \
+  --set 'nodeSelector.kubernetes\.azure\.com/accelerator=nvidia'
+```
+
+If the pool has a taint of its own, add a matching toleration. The chart's defaults tolerate only `nvidia.com/gpu`.
+
+On a managed pool the exporter runs next to AKS's own. The agent also scrapes AKS's exporter, for its
+profiling fields only (see below); everything else comes from this chart's exporter, so each GPU is reported
+once. Managed pools carry the extra label `kubernetes.azure.com/dcgm-exporter=enabled`, which the profiling
+scrape uses to find them.
+
+**Profiling (`DCGM_FI_PROF_*`) fields.** On GPUs older than Hopper, only one DCGM hostengine per node can hold
+the GPU's profiling counters. On a managed pool, AKS's exporter embeds its own hostengine and takes them at
+boot. A second exporter that asks for them does not lose just those fields: it fails to start with
+`The third-party Profiling module returned an unrecoverable error`, and the node reports no GPU metrics at all.
+`dcgmExporter.profiling` controls whether this chart's exporter asks for them:
+
+| `dcgmExporter.profiling` | Profiling fields requested |
+|---|---|
+| `auto` (default) | on every platform except AKS; on AKS the agent takes them from AKS's own exporter on managed pools |
+| `enabled` | always |
+| `disabled` | never |
+
+On AKS, `auto` leaves them out. It cannot tell a managed pool from a driver-only one, because `k8sMode` is a
+cluster-wide value and one field list goes to every node. So:
+
+- **A cluster whose GPU pools are all driver-only or bring-your-own-driver:** set `dcgmExporter.profiling: enabled`.
+  Nothing competes for the counters there, and the exporter collects all eight profiling fields.
+- **A cluster with managed GPU pools:** keep `auto`. With `auto` on AKS the agent scrapes AKS's own exporter on
+  port 19400, on each managed node, and keeps only its five profiling fields (`DCGM_FI_PROF_GR_ENGINE_ACTIVE`,
+  `DRAM_ACTIVE`, `PIPE_TENSOR_ACTIVE`, `PCIE_TX_BYTES` and `PCIE_RX_BYTES`), because this chart's exporter cannot
+  collect them there. Those series carry no pod, namespace or container labels, since AKS's exporter does not run
+  in Kubernetes mode, and which fields exist follows the node image, which AKS controls. Do not set `enabled`
+  here: the exporter would fail to start on those nodes.
+- **Driver-only and bring-your-own-driver nodes need nothing extra:** the scrape looks for the managed-pool label
+  and finds no node, so it reports nothing there.
+
+Every other field is collected either way, and the three `DCGM_EXP_*` health fields are kept, because the
+exporter computes them itself.
+
+#### Bring-your-own driver
+
+Until a driver is installed the exporter cannot start. It exits with
+`ERROR_LIBRARY_NOT_FOUND: libnvidia-ml.so.1 is unavailable`, and Kubernetes keeps restarting it, so it
+starts on its own a few minutes after the driver is in place.
+
+Install the [NVIDIA GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/microsoft-aks.html),
+which provides the driver, the container toolkit and the device plugin. The driver libraries reach a container
+only through the NVIDIA runtime, and this chart's `DcgmExporter` resource cannot set a `runtimeClassName`.
+Use the Operator's NRI plugin instead, which injects them into a container that asks for them
+([CDI and NRI plugin](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/cdi.html)):
+
+```yaml
+# GPU Operator values
+dcgmExporter:
+  enabled: false        # this chart's exporter is used; two exporters on one GPU compete
+dcgm:
+  enabled: false
+cdi:
+  enabled: true
+  nriPluginEnabled: true
+toolkit:
+  env:
+    # Pods outside the Operator's namespace may not request the injection unless listed here.
+    - name: NRI_MANAGEMENT_CDI_DEVICE_NAMESPACES
+      value: amazon-cloudwatch   # the namespace this chart is installed in
+```
+
+and have this chart's exporter ask for the libraries with an annotation. `dcgmExporter.podAnnotations`
+replaces the root `podAnnotations` for this component. The chart sets it on the `DcgmExporter` resource's
+metadata, which the operator copies to the exporter pods:
+
+```yaml
+# this chart's values
+dcgmExporter:
+  profiling: enabled     # optional: collect the profiling fields too (nothing else holds the counters)
+  podAnnotations:
+    nvidia.cdi.k8s.io/container.dcgm-exporter: "management.nvidia.com/gpu=all"
+```
+
+- If the GPU node pool is tainted, the Operator's own pods must tolerate the taint. This chart's default
+  `tolerations: [{operator: Exists}]` already covers the exporter, so only the Operator's values change. Setting
+  `daemonsets.tolerations` or `node-feature-discovery.worker.tolerations` **replaces** the Operator chart's
+  defaults, so repeat them. For a pool tainted `sku=gpu:NoSchedule`:
+
+  ```yaml
+  daemonsets:
+    tolerations:
+      - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      - {key: sku, operator: Equal, value: gpu, effect: NoSchedule}
+  node-feature-discovery:
+    worker:
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Equal, value: "", effect: NoSchedule}
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+        - {key: sku, operator: Equal, value: gpu, effect: NoSchedule}
+  ```
+
+  A workload pod needs the same toleration, plus `nvidia.com/gpu: 1` in its limits, to land on that pool.
+- The NRI plugin needs a recent containerd or CRI-O (see NVIDIA's page for the supported versions). NVIDIA notes
+  that the containerd project has not yet released a generally available version of NRI, so the implementation
+  may change.
+- Leave the Operator's own DCGM exporter off, as above.
+
 ## Java profiling (experimental)
 
 Continuous profiling for every pod that receives Java auto-instrumentation, with the profiler
