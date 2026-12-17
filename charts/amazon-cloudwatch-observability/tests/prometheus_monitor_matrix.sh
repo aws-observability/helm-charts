@@ -599,6 +599,32 @@ print("ok")' $MON $extra --set-json "otelFilters=$value"
     done
 done
 
+printf "\n${Y}== each Target Allocator ServiceAccount is bound ==${N}\n"
+# ta_subjects <render-args...>: the ServiceAccounts the TA ClusterRoleBinding binds, in order.
+ta_subjects() {
+    render "$@" | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d.get("kind") == "ClusterRoleBinding" and d["metadata"]["name"] == "cloudwatch-agent-target-allocator-rolebinding":
+        print(" ".join("%s/%s" % (s["namespace"], s["name"]) for s in d["subjects"]))'
+}
+# expect_subjects <desc> <want> <render-args...>
+expect_subjects() {
+    local desc="$1" want="$2"; shift 2
+    local got
+    got="$(ta_subjects "$@")"
+    if [[ "$got" == "$want" ]]; then pass "$desc"; else fail "$desc: got [$got], want [$want]"; fi
+}
+expect_subjects "default agents => both TA ServiceAccounts and the pre-upgrade one" \
+    "amazon-cloudwatch/cloudwatch-agent-target-allocator amazon-cloudwatch/cloudwatch-agent-cluster-scraper-target-allocator amazon-cloudwatch/target-allocator-service-acct" \
+    $MON --namespace amazon-cloudwatch
+expect_subjects "own agent names => their TA ServiceAccounts" \
+    "default/pm-node-target-allocator default/pm-central-target-allocator default/target-allocator-service-acct" \
+    $MON -f "$OWN_AGENTS"
+expect_subjects "unnamed agent => the default agent name's TA ServiceAccount, once" \
+    "default/cloudwatch-agent-target-allocator default/target-allocator-service-acct" \
+    $MON -f "$UNNAMED"
+
 printf "\n${Y}== installed AmazonCloudWatchAgent CRD check (helm upgrade keeps old CRDs) ==${N}\n"
 # cloudwatch-agent.validate-agent-crd reads the installed CRD with lookup when
 # crds.upgradeJob is disabled. lookup is empty without a cluster, so these cases call its

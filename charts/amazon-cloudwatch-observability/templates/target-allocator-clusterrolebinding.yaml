@@ -1,10 +1,13 @@
 {{- if .Values.agent.enabled }}
 {{- /*
-  Render a single ClusterRoleBinding for the shared Target Allocator ServiceAccount
-  (target-allocator-service-acct), used by every TA (targetAgent and clusterScraperAgent).
-  Pre-scan the agents to decide whether any TA is enabled, then render exactly once.
+  Render a single ClusterRoleBinding for every Target Allocator (targetAgent and
+  clusterScraperAgent). The operator runs each agent's TA as its own ServiceAccount,
+  <agent name>-target-allocator (operator naming.TargetAllocatorServiceAccount; agent names are
+  at most 36 characters, so the operator does not shorten it). Pre-scan the agents to collect
+  those ServiceAccounts, then render exactly once.
 */}}
 {{- $needsTA := false }}
+{{- $serviceAccounts := list }}
 {{- range $i, $customAgent := .Values.agents }}
 {{- /* Merge the singular .Values.agent block into each agents entry (see clusterrole)
        so the binding renders whenever the singular-agent TA config enables discovery. */}}
@@ -15,6 +18,7 @@
 {{- $promMonitor := eq (include "cloudwatch-agent.prometheusMonitorEnabled" (dict "agentName" $agentName "context" $)) "true" }}
 {{- if or (and (hasKey ($customAgent.prometheus) "targetAllocator") (hasKey ($customAgent.prometheus.targetAllocator) "enabled") $customAgent.prometheus.targetAllocator.enabled) $promMonitor }}
 {{- $needsTA = true }}
+{{- $serviceAccounts = append $serviceAccounts (printf "%s-target-allocator" $agentName) }}
 {{- end }}
 {{- end }}
 {{- if $needsTA }}
@@ -29,6 +33,14 @@ roleRef:
   kind: ClusterRole
   name: "cloudwatch-agent-target-allocator-role"
 subjects:
+{{- range uniq $serviceAccounts }}
+- kind: ServiceAccount
+  name: {{ . | quote }}
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- /* Operators that predate per-agent Target Allocator ServiceAccounts run every TA as
+       target-allocator-service-acct. Binding it too keeps those TAs working while the operator
+       upgrades, and with an older operator image. */}}
 - kind: ServiceAccount
   name: "target-allocator-service-acct"
   namespace: {{ $.Release.Namespace }}
