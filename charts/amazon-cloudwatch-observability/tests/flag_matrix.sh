@@ -181,6 +181,136 @@ run_case 8 true true true "ok" \
     ""
 
 # ──────────────────────────────────────────────────────────────────────────
+# Log group prefix by k8sMode — AKS -> /azure, GKE -> /gcp, others -> /aws.
+# Checked for both Fluent Bit (/<p>/containerinsights) and OTEL
+# (/<p>/otel/containerinsights) log groups, with OTEL logs on and off.
+# ──────────────────────────────────────────────────────────────────────────
+
+# run_prefix_case — $1 k8sMode, $2 expected prefix, $3 otel logs enabled (true|false),
+#                   $4 optional logGroupPrefix value to set (empty = chart default)
+run_prefix_case() {
+    local mode="$1" prefix="$2" otel_logs="$3" override="${4:-}"
+    printf "\n${Y}[Log group prefix]${N} k8sMode=%s otel logs=%s logGroupPrefix=%s  —  expect /%s/...\n" "$mode" "$otel_logs" "${override:-<unset>}" "$prefix"
+
+    local output exit_code
+    output=$(helm template "$CHART_DIR" \
+        --set region=us-west-2 --set clusterName=test-cluster \
+        --set "k8sMode=$mode" --set roleArn=arn:aws:iam::123456789012:role/r \
+        --set otelContainerInsights.enabled=true \
+        --set "otelContainerInsights.logs.enabled=$otel_logs" \
+        --set containerLogs.enabled=true --set "logGroupPrefix=$override" 2>&1) && exit_code=0 || exit_code=$?
+    if [[ $exit_code -ne 0 ]]; then
+        echo -e "  ${R}FAIL${N}: helm template failed unexpectedly"
+        echo "$output" | tail -5 | sed 's/^/    /'
+        fail_count=$((fail_count + 1))
+        return
+    fi
+
+    local local_fail=0 p
+    # Fluent Bit groups are always rendered (Linux and Windows configs); OTEL groups
+    # only when OTEL logs are on. Match whole group names, not just the prefix.
+    local frags=("log_group_name      /$prefix/containerinsights/\${CLUSTER_NAME}/application"
+                 "log_group_name      /$prefix/containerinsights/\${CLUSTER_NAME}/dataplane"
+                 "log_group_name      /$prefix/containerinsights/\${CLUSTER_NAME}/host")
+    if [[ "$otel_logs" == "true" ]]; then
+        frags+=("x-aws-log-group: /$prefix/otel/containerinsights/test-cluster/application"
+                "x-aws-log-group: /$prefix/otel/containerinsights/test-cluster/host")
+    fi
+    for f in "${frags[@]}"; do
+        grep -qF -- "$f" <<< "$output" || { echo -e "  ${R}FAIL${N}: missing: $f"; local_fail=1; }
+    done
+    for p in aws azure gcp; do
+        [[ "$p" == "$prefix" ]] && continue
+        if grep -qE "/$p/(otel/)?containerinsights/" <<< "$output"; then
+            echo -e "  ${R}FAIL${N}: unexpected /$p/ log group present"
+            local_fail=1
+        fi
+    done
+
+    if [[ $local_fail -eq 0 ]]; then
+        echo -e "  ${G}PASS${N}"
+        pass_count=$((pass_count + 1))
+    else
+        fail_count=$((fail_count + 1))
+    fi
+}
+
+echo ""
+echo "=== Log group prefix by k8sMode ==="
+for otel_logs in true false; do
+    run_prefix_case AKS  azure "$otel_logs"
+    run_prefix_case GKE  gcp   "$otel_logs"
+    run_prefix_case EKS  aws   "$otel_logs"
+    run_prefix_case ROSA aws   "$otel_logs"
+    run_prefix_case K8S  aws   "$otel_logs"
+done
+
+# A customer-set logGroupPrefix wins over k8sMode, with OTEL logs on and off, and
+# leading/trailing "/" are removed.
+echo ""
+echo "=== logGroupPrefix override ==="
+for otel_logs in true false; do
+    run_prefix_case AKS  aws    "$otel_logs" aws
+    run_prefix_case GKE  aws    "$otel_logs" aws
+    run_prefix_case EKS  gcp    "$otel_logs" gcp
+    run_prefix_case EKS  custom "$otel_logs" /custom/
+done
+
+# ──────────────────────────────────────────────────────────────────────────
+# Windows — OTEL CI never runs on Windows nodes. The Windows Fluent Bit config
+# must be identical whether OTEL logs are on or off (it always collects all
+# Windows logs), and no OTEL config may be rendered for the Windows agents.
+# ──────────────────────────────────────────────────────────────────────────
+
+echo ""
+echo "=== Windows (OTEL does not run on Windows) ==="
+
+render_windows() { # $1 k8sMode, $2 otel logs enabled, $3 template
+    helm template "$CHART_DIR" --set region=us-west-2 --set clusterName=test-cluster \
+        --set "k8sMode=$1" --set roleArn=arn:aws:iam::123456789012:role/r \
+        --set otelContainerInsights.enabled=true \
+        --set "otelContainerInsights.logs.enabled=$2" \
+        --set containerLogs.enabled=true -s "$3" 2>&1
+}
+
+render_windows_override() { # $1 k8sMode, $2 logGroupPrefix
+    helm template "$CHART_DIR" --set region=us-west-2 --set clusterName=test-cluster \
+        --set "k8sMode=$1" --set roleArn=arn:aws:iam::123456789012:role/r \
+        --set "logGroupPrefix=$2" --set containerLogs.enabled=true \
+        -s templates/windows/fluent-bit-windows-configmap.yaml 2>&1
+}
+
+printf "\n${Y}[Windows]${N} logGroupPrefix=aws on AKS and GKE keeps /aws/containerinsights\n"
+local_fail=0
+for mode in AKS GKE; do
+    cfg=$(render_windows_override "$mode" aws) || true
+    for g in application dataplane host; do
+        grep -q "/aws/containerinsights/\${CLUSTER_NAME}/$g" <<< "$cfg" || { echo -e "  ${R}FAIL${N}: $mode missing /aws/.../$g"; local_fail=1; }
+    done
+    grep -qE "/(azure|gcp)/containerinsights/" <<< "$cfg" && { echo -e "  ${R}FAIL${N}: $mode still has azure/gcp group"; local_fail=1; }
+done
+if [[ $local_fail -eq 0 ]]; then echo -e "  ${G}PASS${N}"; pass_count=$((pass_count + 1)); else fail_count=$((fail_count + 1)); fi
+
+for mode in AKS GKE EKS; do
+    case "$mode" in AKS) p=azure;; GKE) p=gcp;; *) p=aws;; esac
+    printf "\n${Y}[Windows]${N} k8sMode=%s  —  Fluent Bit config independent of OTEL logs, prefix /%s\n" "$mode" "$p"
+    cfg_on=$(render_windows "$mode" true templates/windows/fluent-bit-windows-configmap.yaml) || true
+    cfg_off=$(render_windows "$mode" false templates/windows/fluent-bit-windows-configmap.yaml) || true
+    local_fail=0
+    [[ -n "$cfg_on" && "$cfg_on" == "$cfg_off" ]] || { echo -e "  ${R}FAIL${N}: Windows Fluent Bit config differs between OTEL logs on/off"; local_fail=1; }
+    for g in application dataplane host; do
+        grep -q "/$p/containerinsights/\${CLUSTER_NAME}/$g" <<< "$cfg_on" || { echo -e "  ${R}FAIL${N}: missing Windows /$p/.../$g log group"; local_fail=1; }
+    done
+    grep -q 'C:\\\\var\\\\log\\\\containers\\\\\*.log' <<< "$cfg_on" || { echo -e "  ${R}FAIL${N}: Windows application logs not collected"; local_fail=1; }
+    for t in templates/windows/cloudwatch-agent-windows-daemonset.yaml templates/windows/cloudwatch-agent-windows-container-insights-daemonset.yaml; do
+        if render_windows "$mode" true "$t" | grep -qiE "otelConfig|cw_k8s_ci_v0|otlphttp"; then
+            echo -e "  ${R}FAIL${N}: OTEL config rendered in $t"; local_fail=1
+        fi
+    done
+    if [[ $local_fail -eq 0 ]]; then echo -e "  ${G}PASS${N}"; pass_count=$((pass_count + 1)); else fail_count=$((fail_count + 1)); fi
+done
+
+# ──────────────────────────────────────────────────────────────────────────
 # Summary.
 # ──────────────────────────────────────────────────────────────────────────
 total=$((pass_count + fail_count))

@@ -19,6 +19,11 @@ adcEndpointOverrides:
 ## Provide the Region (this is a required parameter)
 region:
 k8sMode: EKS # can be EKS | ROSA | K8S | AKS | GKE
+## First path segment of the Container Insights log groups, for example "aws" gives
+## /aws/containerinsights/<cluster>/application. Leave empty to follow k8sMode:
+## AKS -> azure, GKE -> gcp, EKS | ROSA | K8S -> aws. Set it to "aws" to keep the
+## /aws/... names on AKS or GKE. Does not change the OTLP log group, /aws/cwagent/<cluster>/otlp.
+logGroupPrefix: ""
 ## IAM role ARN for AKS/GKE workload-identity federation (required when k8sMode is AKS or GKE)
 roleArn:
 ## Enable dualstack endpoints for IPv6 support (default: false)
@@ -173,7 +178,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               application.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/application
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/application
             log_stream_prefix   ${HOST_NAME}-
             auto_create_group   true
             extra_user_agent    container-insights
@@ -222,7 +227,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               dataplane.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/dataplane
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/dataplane
             log_stream_prefix   ${HOST_NAME}-
             auto_create_group   true
             extra_user_agent    container-insights
@@ -283,7 +288,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               host.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/host
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/host
             log_stream_prefix   ${HOST_NAME}.
             auto_create_group   true
             extra_user_agent    container-insights
@@ -386,7 +391,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               application.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/application
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/application
             log_stream_prefix   ${HOST_NAME}-
             auto_create_group   true
             extra_user_agent    container-insights
@@ -436,7 +441,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               dataplane.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/dataplane
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/dataplane
             log_stream_prefix   ${HOST_NAME}-
             auto_create_group   true
             extra_user_agent    container-insights
@@ -445,7 +450,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               winlog.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/dataplane
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/dataplane
             log_stream_name     ${HOST_NAME}.windows.kubelet.kubeproxy.service
             auto_create_group   true
             extra_user_agent    container-insights
@@ -465,7 +470,7 @@ containerLogs:
             Name                cloudwatch_logs
             Match               winlog.*
             region              ${AWS_REGION}
-            log_group_name      /aws/containerinsights/${CLUSTER_NAME}/host
+            log_group_name      /{{ include "cloudwatch-agent.log-group-prefix" . }}/containerinsights/${CLUSTER_NAME}/host
             log_stream_name     ${HOST_NAME}.windows.system.events
             auto_create_group   true
             extra_user_agent    container-insights

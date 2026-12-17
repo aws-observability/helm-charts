@@ -4,6 +4,43 @@ This guide lists the changes that can need action when you upgrade the chart. Ea
 applies to an upgrade from any earlier chart version to that version, not only from the
 previous release.
 
+## Upgrading to 8.1.0
+
+### Container Insights log groups are named by `k8sMode`
+
+**Who is affected.** Clusters installed with `k8sMode: AKS` or `k8sMode: GKE` that read the
+Container Insights log groups, through log queries, subscription filters, metric filters,
+alarms, dashboards, or IAM policies that name the log groups. `EKS`, `ROSA` and `K8S` are not
+affected.
+
+**What changed.** The first path segment of the Fluent Bit and OTEL Container Insights log
+groups now follows `k8sMode`:
+
+| Log group | Before | After (AKS) | After (GKE) |
+| --- | --- | --- | --- |
+| Fluent Bit | `/aws/containerinsights/<cluster>/{application,dataplane,host}` | `/azure/containerinsights/<cluster>/...` | `/gcp/containerinsights/<cluster>/...` |
+| OTEL logs | `/aws/otel/containerinsights/<cluster>/{application,host}` | `/azure/otel/containerinsights/<cluster>/...` | `/gcp/otel/containerinsights/<cluster>/...` |
+
+The OTLP endpoint log group, `/aws/cwagent/<cluster>/otlp`, does not change.
+
+**What happens if you don't act.** After the upgrade, new logs go to the new log groups, which
+are created on first write. The old groups keep their data but get no new logs, so queries,
+subscription filters and alarms on the old names stop seeing new data. An IAM policy that
+allows only `/aws/containerinsights/*` on the agent's role blocks the new groups.
+
+**Choose one.**
+
+- **Keep the old names.** Set the prefix explicitly:
+
+  ```yaml
+  logGroupPrefix: aws
+  ```
+
+- **Move to the new names.** Update the queries, filters, alarms, dashboards and IAM policies
+  that name the old groups, using the table above. Find the old groups to update with
+  `aws logs describe-log-groups --log-group-name-prefix /aws/containerinsights/<cluster>`
+  (and `/aws/otel/containerinsights/<cluster>`).
+
 ## Upgrading to 8.0.0
 
 ### Target Allocator selectors are Kubernetes label selectors
