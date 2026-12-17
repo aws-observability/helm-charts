@@ -659,6 +659,67 @@ configuration. The value is the SHA-256 of the agent's final `otelConfig`, after
 with `agents[].otelConfig`. A change to a filter or to `agents[].otelConfig` changes the
 hash, and the operator then rolls the pods of that agent.
 
+## Node agent sizing
+
+With `otelContainerInsights.enabled`, the node agent (`cloudwatch-agent`) reads the container
+log files of its node and sends them to CloudWatch Logs. Its CPU use grows with the log volume
+on the node, by about 0.037 cores per MB/s of log lines. The default limits (500m CPU, 512Mi
+memory) cover about 13 MB/s per node. For more, raise the node agent's CPU limit. At its CPU
+limit the agent is throttled; at its memory limit it is OOM-killed.
+
+Plan for at most about 20 MB/s of container logs per node for now. At 40 MB/s the agent keeps up
+on CPU and memory, but its log exporters reject part of the data (`sending queue is full` in the
+agent log): in the test below, about 64,800 of about 76,000 events/s were delivered.
+
+Measured CPU and working set of the node agent, as 2-minute averages, with container logs on
+one node:
+
+| Load on the node | CPU (cores) | Working set |
+|-|-|-|
+| No application logs | 0.015 | 82 MiB |
+| Container logs, 10 MB/s | 0.372 | 83 MiB |
+| Container logs, 40 MB/s (some data rejected, see above) | 1.29 | 159 MiB |
+| Container logs, 10 MB/s, CloudWatch unreachable for 4+ minutes | | 178 MiB |
+| OTLP metrics, 49,500 data points/s | 0.44 | |
+| OTLP logs, 20,000 records/s | 0.20 | |
+| OTLP traces, 10,000 spans/s | 0.12 | |
+
+The test cluster ran EKS 1.33 on three m6i.2xlarge nodes, with agent 1.300075.0b2061, 522-byte
+log lines, and the node agent's limits raised so that they did not cap the measurement. The
+OTLP rows were measured with chart 8.0.1 and are each for one signal alone. While CloudWatch is
+unreachable, the agent buffers log data in memory up to a fixed size, so memory stays well under
+the default 512Mi limit. Chart releases up to 8.0.1 do not bound that buffer by size: in the
+same outage test the node agent used 622 MiB, above the default 512Mi limit, so with the
+default limits it is OOM-killed.
+
+Set the limits on the node agent's `agents` entry, so that the cluster scraper
+keeps its own. A custom `agents` list replaces the default one, so keep the cluster scraper
+entry in it. For about 20 MB/s of container logs per node:
+
+```yaml
+agents:
+  - name: cloudwatch-agent
+    resources:
+      requests:
+        cpu: 500m
+        memory: 256Mi
+      limits:
+        cpu: "1"          # about 20 MB/s of container logs per node
+        memory: 512Mi     # measured use stays well under this
+  - name: cloudwatch-agent-cluster-scraper
+    mode: deployment
+    config: "default"
+```
+
+`agent.resources` sets the limits of every agent that the chart renders, the cluster scraper
+and the Windows agents included, unless an `agents` entry sets its own. On each Linux agent,
+the chart sets `GOMEMLIMIT` to 80% of the memory limit, so a lower memory limit makes the
+agent spend more CPU on garbage collection.
+
+CloudWatch Logs measures each log event with its resource attributes, pod and node labels
+included. In the test above, a 522-byte line arrived as about 1,015 bytes of ingested data.
+To send fewer label attributes, see [Pod and node labels](#pod-and-node-labels).
+
 ## DCGM metrics
 
 The NVIDIA DCGM exporter runs on every NVIDIA GPU node when `dcgmExporter.enabled` is true,
