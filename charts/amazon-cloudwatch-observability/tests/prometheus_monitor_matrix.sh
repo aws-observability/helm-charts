@@ -625,6 +625,43 @@ expect_subjects "unnamed agent => the default agent name's TA ServiceAccount, on
     "default/cloudwatch-agent-target-allocator default/target-allocator-service-acct" \
     $MON -f "$UNNAMED"
 
+printf "\n${Y}== cluster-scraper memory limit ==${N}\n"
+# The template replaces the cluster-scraper's limit only while it equals the chart's agent default.
+default_limit="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["agent"]["resources"]["limits"]["memory"])' "$CHART_DIR/values.yaml")"
+if [[ "$default_limit" == "512Mi" ]]; then
+    pass "values.yaml agent memory limit matches the template's chart default (512Mi)"
+else
+    fail "values.yaml agent memory limit is $default_limit; update the 512Mi check in templates/linux/cloudwatch-agent-custom-resource.yaml"
+fi
+expect_py "default => 1Gi on the cluster-scraper, node agent unchanged" '
+s, n = agents[SCRAPER]["spec"]["resources"], agents[NODE]["spec"]["resources"]
+assert s == {"limits": {"cpu": "500m", "memory": "1Gi"}, "requests": {"cpu": "250m", "memory": "128Mi"}}, s
+assert n["limits"]["memory"] == "512Mi", n
+print("ok")' $MON
+expect_py "clusterScraperMemoryLimit => used on the cluster-scraper" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "1536Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $MON --set otelPrometheusMonitor.clusterScraperMemoryLimit=1536Mi
+expect_py "agent.resources memory limit set => kept on both agents" '
+for a in (NODE, SCRAPER):
+    assert agents[a]["spec"]["resources"]["limits"]["memory"] == "2Gi", (a, agents[a]["spec"]["resources"])
+print("ok")' $MON --set agent.resources.limits.memory=2Gi
+SCRAPER_LIMIT="$tmp_dir/scraper-limit.yaml"
+cat > "$SCRAPER_LIMIT" <<'EOF2'
+agents:
+  - name: cloudwatch-agent
+  - name: cloudwatch-agent-cluster-scraper
+    mode: deployment
+    resources:
+      limits:
+        memory: 768Mi
+EOF2
+expect_py "cluster-scraper entry memory limit set => kept" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "768Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $MON -f "$SCRAPER_LIMIT"
+expect_py "otelContainerInsights cluster-scraper without otelPrometheusMonitor => unchanged" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "512Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $CI
+
 printf "\n${Y}== installed AmazonCloudWatchAgent CRD check (helm upgrade keeps old CRDs) ==${N}\n"
 # cloudwatch-agent.validate-agent-crd reads the installed CRD with lookup when
 # crds.upgradeJob is disabled. lookup is empty without a cluster, so these cases call its

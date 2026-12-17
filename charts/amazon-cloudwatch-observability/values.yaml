@@ -1365,6 +1365,11 @@ otelPrometheusMonitor:
   ## already does. The operator's admission webhook rejects an invalid selector.
   serviceMonitorSelector: {}
   podMonitorSelector: {}
+  ## Memory limit of the cluster-scraper agent (clusterScraperAgent). It scrapes the monitors
+  ## routed to it for the whole cluster from one pod, so it needs more than the per-node agent's
+  ## 512Mi default. It replaces the memory limit only while that limit is the chart default:
+  ## a memory limit set in agent.resources or in the cluster-scraper's agents entry is kept.
+  clusterScraperMemoryLimit: 1Gi
 
 ## Controls the OTLP-based Container Insights pipeline (node-exporter, kube-state-metrics, cluster-scraper, OTEL collector config).
 ## When enabled, deploys additional resources and injects OTEL config into the CloudWatch Agent for metrics collection via OTLP.
