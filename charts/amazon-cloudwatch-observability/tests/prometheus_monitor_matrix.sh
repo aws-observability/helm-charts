@@ -599,6 +599,69 @@ print("ok")' $MON $extra --set-json "otelFilters=$value"
     done
 done
 
+printf "\n${Y}== each Target Allocator ServiceAccount is bound ==${N}\n"
+# ta_subjects <render-args...>: the ServiceAccounts the TA ClusterRoleBinding binds, in order.
+ta_subjects() {
+    render "$@" | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d.get("kind") == "ClusterRoleBinding" and d["metadata"]["name"] == "cloudwatch-agent-target-allocator-rolebinding":
+        print(" ".join("%s/%s" % (s["namespace"], s["name"]) for s in d["subjects"]))'
+}
+# expect_subjects <desc> <want> <render-args...>
+expect_subjects() {
+    local desc="$1" want="$2"; shift 2
+    local got
+    got="$(ta_subjects "$@")"
+    if [[ "$got" == "$want" ]]; then pass "$desc"; else fail "$desc: got [$got], want [$want]"; fi
+}
+expect_subjects "default agents => both TA ServiceAccounts and the pre-upgrade one" \
+    "amazon-cloudwatch/cloudwatch-agent-target-allocator amazon-cloudwatch/cloudwatch-agent-cluster-scraper-target-allocator amazon-cloudwatch/target-allocator-service-acct" \
+    $MON --namespace amazon-cloudwatch
+expect_subjects "own agent names => their TA ServiceAccounts" \
+    "default/pm-node-target-allocator default/pm-central-target-allocator default/target-allocator-service-acct" \
+    $MON -f "$OWN_AGENTS"
+expect_subjects "unnamed agent => the default agent name's TA ServiceAccount, once" \
+    "default/cloudwatch-agent-target-allocator default/target-allocator-service-acct" \
+    $MON -f "$UNNAMED"
+
+printf "\n${Y}== cluster-scraper memory limit ==${N}\n"
+# The template replaces the cluster-scraper's limit only while it equals the chart's agent default.
+default_limit="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["agent"]["resources"]["limits"]["memory"])' "$CHART_DIR/values.yaml")"
+if [[ "$default_limit" == "512Mi" ]]; then
+    pass "values.yaml agent memory limit matches the template's chart default (512Mi)"
+else
+    fail "values.yaml agent memory limit is $default_limit; update the 512Mi check in templates/linux/cloudwatch-agent-custom-resource.yaml"
+fi
+expect_py "default => 1Gi on the cluster-scraper, node agent unchanged" '
+s, n = agents[SCRAPER]["spec"]["resources"], agents[NODE]["spec"]["resources"]
+assert s == {"limits": {"cpu": "500m", "memory": "1Gi"}, "requests": {"cpu": "250m", "memory": "128Mi"}}, s
+assert n["limits"]["memory"] == "512Mi", n
+print("ok")' $MON
+expect_py "clusterScraperMemoryLimit => used on the cluster-scraper" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "1536Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $MON --set otelPrometheusMonitor.clusterScraperMemoryLimit=1536Mi
+expect_py "agent.resources memory limit set => kept on both agents" '
+for a in (NODE, SCRAPER):
+    assert agents[a]["spec"]["resources"]["limits"]["memory"] == "2Gi", (a, agents[a]["spec"]["resources"])
+print("ok")' $MON --set agent.resources.limits.memory=2Gi
+SCRAPER_LIMIT="$tmp_dir/scraper-limit.yaml"
+cat > "$SCRAPER_LIMIT" <<'EOF2'
+agents:
+  - name: cloudwatch-agent
+  - name: cloudwatch-agent-cluster-scraper
+    mode: deployment
+    resources:
+      limits:
+        memory: 768Mi
+EOF2
+expect_py "cluster-scraper entry memory limit set => kept" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "768Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $MON -f "$SCRAPER_LIMIT"
+expect_py "otelContainerInsights cluster-scraper without otelPrometheusMonitor => unchanged" '
+assert agents[SCRAPER]["spec"]["resources"]["limits"]["memory"] == "512Mi", agents[SCRAPER]["spec"]["resources"]
+print("ok")' $CI
+
 printf "\n${Y}== installed AmazonCloudWatchAgent CRD check (helm upgrade keeps old CRDs) ==${N}\n"
 # cloudwatch-agent.validate-agent-crd reads the installed CRD with lookup when
 # crds.upgradeJob is disabled. lookup is empty without a cluster, so these cases call its

@@ -1,8 +1,8 @@
 {{- if .Values.agent.enabled }}
 {{- /*
-  All Target Allocators (targetAgent and clusterScraperAgent) default to the same
-  ServiceAccount (target-allocator-service-acct; see operator serviceaccount.go), so a single
-  ClusterRole covers every TA. Pre-scan the agents to decide whether any TA (and any
+  All Target Allocators (targetAgent and clusterScraperAgent) need the same permissions, so a
+  single ClusterRole, bound to each TA's ServiceAccount in target-allocator-clusterrolebinding.yaml,
+  covers every TA. Pre-scan the agents to decide whether any TA (and any
   prometheusCR discovery) is enabled, then render exactly once to avoid duplicate-name objects.
 */}}
 {{- $needsTA := false }}
