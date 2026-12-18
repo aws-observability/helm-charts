@@ -212,8 +212,9 @@ spec:
   {{- $resources := $agent.resources }}
   {{- /* otelPrometheusMonitor.clusterScraperMemoryLimit replaces the cluster-scraper's memory limit
          only while it is the chart default (agent.resources.limits.memory in values.yaml; the
-         prometheus_monitor_matrix.sh test checks that the two match), so a limit set in
-         agent.resources or in this agents entry is kept. */}}
+         prometheus_monitor_matrix.sh test checks that the two match). A limit in this agents
+         entry is always kept; a limit in agent.resources is kept unless it is exactly 512Mi,
+         which cannot be told apart from the default. */}}
   {{- $entryLimits := dig "resources" "limits" dict $entry | default dict }}
   {{- $memoryLimit := dig "limits" "memory" "" ($agent.resources | default dict) | toString }}
   {{- if and $promMonitor $isClusterScraper (not (hasKey $entryLimits "memory")) (eq $memoryLimit "512Mi") }}
